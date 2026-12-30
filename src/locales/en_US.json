@@ -28,9 +28,9 @@
 	"command": {
 		"boj": {
 			"acceptedUsers": "Accepted users",
-			"averageTries": "Average tries",
 			"noTags": "No tags",
 			"revealButton": "Show difficulty/tags",
+			"votedUsers": "Voted users",
 			"user": {
 				"class": "Class",
 				"currentStreak": "Current streak",

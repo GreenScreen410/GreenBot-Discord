@@ -28,9 +28,9 @@
 	"command": {
 		"boj": {
 			"acceptedUsers": "맞은 사람",
-			"averageTries": "평균 시도 횟수",
 			"noTags": "태그 정보 없음",
 			"revealButton": "난이도/태그 보기",
+			"votedUsers": "난이도 기여자",
 			"user": {
 				"class": "클래스",
 				"currentStreak": "현재 연속 풀이",

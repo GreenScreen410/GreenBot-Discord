@@ -1,4 +1,6 @@
-import type { TranslateFn } from '@/shared/i18n.js';
+import { fetchSolvedAc } from '@/lib/solved-ac.js';
+import type { SupportedLocale, TranslateFn } from '@/shared/i18n.js';
+import { logger } from '@/shared/logger.js';
 
 const tierData = {
   unranked: {
@@ -81,53 +83,143 @@ export const tierColors = [
     .flatMap((t) => Array(5).fill(t.color))
 ];
 
-type BojTag = {
-  displayNames?: Array<{ name?: unknown } | null> | null;
-};
+interface BojTitle {
+  ojId?: string;
+  language?: string;
+  title?: unknown;
+  isOriginal?: boolean;
+}
 
-interface BojProblem {
+interface BojTag {
+  key?: unknown;
+}
+
+interface BojOjLink {
+  ojId?: string;
+  url?: string;
+}
+
+export interface BojProblem {
   problemId: number;
-  titleKo: string;
-  level: number;
-  acceptedUserCount: number;
-  averageTries: number;
+  level?: number | null;
+  solvedUserCount?: number | null;
+  votedUserCount?: number | null;
+  titles?: Array<BojTitle | null> | null;
   tags?: Array<BojTag | null> | null;
+  ojLinks?: Array<BojOjLink | null> | null;
+}
+
+interface SolvedTagEntry {
+  key?: unknown;
+  names?: Record<string, unknown> | null;
+}
+
+export type BojTagNameMap = ReadonlyMap<string, Readonly<Record<string, string>>>;
+
+const TAG_CACHE_TTL_MS = 6 * 60 * 60 * 1_000;
+let cachedTagNames: { map: BojTagNameMap; expiresAt: number } | undefined;
+let tagNamesInFlight: Promise<BojTagNameMap> | undefined;
+
+export function resetBojTagCache(): void {
+  cachedTagNames = undefined;
+  tagNamesInFlight = undefined;
+}
+
+function normalizeTagNames(raw: Record<string, unknown> | null | undefined): Record<string, string> {
+  const names: Record<string, string> = {};
+  if (!raw) return names;
+  for (const [lang, value] of Object.entries(raw)) {
+    if (typeof value !== 'string') continue;
+    const trimmed = value.trim();
+    if (trimmed) names[lang] = trimmed;
+  }
+  return names;
+}
+
+async function loadBojTagNames(): Promise<BojTagNameMap> {
+  const response = await fetchSolvedAc<{ tags?: Array<SolvedTagEntry | null> }>('tags');
+  const map = new Map<string, Record<string, string>>();
+  for (const entry of response?.tags ?? []) {
+    if (typeof entry?.key !== 'string') continue;
+    const key = entry.key.trim();
+    if (!key) continue;
+    map.set(key, normalizeTagNames(entry.names));
+  }
+  if (map.size > 0) cachedTagNames = { map, expiresAt: Date.now() + TAG_CACHE_TTL_MS };
+  return map;
+}
+
+export async function fetchBojTagNames(): Promise<BojTagNameMap> {
+  if (cachedTagNames && cachedTagNames.expiresAt > Date.now()) return cachedTagNames.map;
+  if (!tagNamesInFlight) {
+    tagNamesInFlight = loadBojTagNames()
+      .catch((error: unknown) => {
+        logger.warn({ err: error }, 'Failed to fetch solved.ac tag names');
+        return cachedTagNames?.map ?? new Map<string, Record<string, string>>();
+      })
+      .finally(() => {
+        tagNamesInFlight = undefined;
+      });
+  }
+  return tagNamesInFlight;
 }
 
 export async function fetchBojProblem(problemId?: number): Promise<BojProblem | null> {
   if (problemId !== undefined) {
-    const res = await fetch(`https://solved.ac/api/v3/problem/show?problemId=${problemId}`, { signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) return null;
-    return (await res.json()) as BojProblem;
+    return fetchSolvedAc<BojProblem>(`problems/${problemId}`);
   }
-  const res = await fetch('https://solved.ac/api/v3/search/problem?query=*&sort=random&direction=asc&page=1', { signal: AbortSignal.timeout(10_000) });
-  if (!res.ok) return null;
-  const data = (await res.json()) as { items?: BojProblem[] };
-  return data.items?.[0] ?? null;
+  const data = await fetchSolvedAc<{ problems?: BojProblem[] }>('problems', new URLSearchParams({ q: 'oj:boj', sort: 'random' }));
+  return data?.problems?.[0] ?? null;
 }
 
-export function formatBojStats(problem: BojProblem, t: TranslateFn): string {
-  return (
-    `<:ac:1236283747045998675> ${t('command.boj.acceptedUsers')}: **${problem.acceptedUserCount.toLocaleString()}**\n` +
-    `🔁 ${t('command.boj.averageTries')}: **${problem.averageTries.toLocaleString()}**`
-  );
-}
-
-function firstUsableTagName(tag: BojTag | null): string | undefined {
-  if (!tag || !Array.isArray(tag.displayNames)) return undefined;
-  for (const display of tag.displayNames) {
-    if (typeof display?.name !== 'string') continue;
-    const name = display.name.trim();
-    if (name) return name;
+function usableTitles(titles: BojProblem['titles']): Array<BojTitle & { title: string }> {
+  if (!Array.isArray(titles)) return [];
+  const valid: Array<BojTitle & { title: string }> = [];
+  for (const entry of titles) {
+    if (!entry || typeof entry.title !== 'string') continue;
+    const trimmed = entry.title.trim();
+    if (trimmed) valid.push({ ...entry, title: trimmed });
   }
-  return undefined;
+  return valid;
 }
 
-export function formatBojTags(problem: Pick<BojProblem, 'tags'>, t: TranslateFn): string {
+export function formatBojTitle(problem: Pick<BojProblem, 'problemId' | 'titles'>, locale: SupportedLocale = 'ko'): string {
+  const language = locale === 'en_US' ? 'en' : 'ko';
+  const titles = usableTitles(problem.titles);
+  const picked =
+    titles.find((entry) => entry.language === language && entry.ojId === 'boj') ??
+    titles.find((entry) => entry.language === language) ??
+    titles.find((entry) => entry.language === 'ko') ??
+    titles.find((entry) => entry.isOriginal) ??
+    titles[0];
+  return picked?.title ?? `#${problem.problemId}`;
+}
+
+export function bojProblemUrl(problem: Pick<BojProblem, 'problemId' | 'ojLinks'>): string {
+  const link = problem.ojLinks?.find((entry) => entry?.ojId === 'boj' && typeof entry.url === 'string' && entry.url.trim());
+  return link?.url?.trim() ?? `https://www.acmicpc.net/problem/${problem.problemId}`;
+}
+
+export function formatBojStats(problem: Pick<BojProblem, 'solvedUserCount' | 'votedUserCount'>, t: TranslateFn): string {
+  const solved = (problem.solvedUserCount ?? 0).toLocaleString();
+  const voted = (problem.votedUserCount ?? 0).toLocaleString();
+  return `<:ac:1236283747045998675> ${t('command.boj.acceptedUsers')}: **${solved}**\n🗳️ ${t('command.boj.votedUsers')}: **${voted}**`;
+}
+
+function resolveTagLabel(tag: BojTag | null, language: 'ko' | 'en', tagNames?: BojTagNameMap): string | undefined {
+  if (!tag || typeof tag.key !== 'string') return undefined;
+  const key = tag.key.trim();
+  if (!key) return undefined;
+  const localized = tagNames?.get(key);
+  return localized?.[language] ?? localized?.ko ?? localized?.en ?? key;
+}
+
+export function formatBojTags(problem: Pick<BojProblem, 'tags'>, t: TranslateFn, locale: SupportedLocale = 'ko', tagNames?: BojTagNameMap): string {
+  const language = locale === 'en_US' ? 'en' : 'ko';
   const labels = Array.isArray(problem.tags)
     ? problem.tags.flatMap((tag) => {
-        const name = firstUsableTagName(tag);
-        return name ? [name] : [];
+        const label = resolveTagLabel(tag, language, tagNames);
+        return label ? [label] : [];
       })
     : [];
   return labels.length > 0 ? labels.join('\n') : t('command.boj.noTags');

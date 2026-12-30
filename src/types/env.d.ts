@@ -14,5 +14,6 @@ declare namespace NodeJS {
     NEIS_OPENINFO_KEY: string;
     SOLVED_AC_CLIENT_ID?: string;
     SOLVED_AC_CLIENT_SECRET?: string;
+    KOREANBOTS_TOKEN?: string;
   }
 }

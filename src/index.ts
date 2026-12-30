@@ -6,6 +6,7 @@ import { createApp, type GenericEventEmitter } from '@/core/index.js';
 import { closeDb } from '@/db/index.js';
 import type { GreenBotApp } from '@/shared/appContext.js';
 import { handleInteractionError, prepareInteraction, recordCommand, unavailableMessage } from '@/shared/bot.js';
+import { startKoreanbotsSync } from '@/shared/koreanbots.js';
 import { createLavalink, disconnectLavalinkForResume, saveLavalinkState } from '@/shared/lavalink.js';
 import { logger } from '@/shared/logger.js';
 import { startPlaybackSweep } from '@/shared/playback.js';
@@ -86,9 +87,11 @@ async function main() {
   await app.start();
   const stopVoiceAudit = startVoiceAudit(app);
   const stopPlayback = startPlaybackSweep(app);
+  const stopKoreanbotsSync = startKoreanbotsSync(app);
   stopBackgroundTasks = () => {
     stopVoiceAudit();
     stopPlayback();
+    stopKoreanbotsSync();
   };
 }
 

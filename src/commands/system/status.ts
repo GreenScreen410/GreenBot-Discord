@@ -51,7 +51,11 @@ export default defineCommand({
           ui.sep(true, SeparatorSpacingSize.Small),
           ui.text(fields),
           ui.sep(true, SeparatorSpacingSize.Small),
-          ui.text(`🏆 **${t('command.status.most_command_user')}:** ${topUserDisplay}`)
+          ui.text(`🏆 **${t('command.status.most_command_user')}:** ${topUserDisplay}`),
+          ui.sep(false, SeparatorSpacingSize.Small),
+          ui.text(
+            `-# 📄 [${t('command.status.terms')}](https://github.com/GreenScreen410/GreenBot-Discord/blob/main/TERMS.md) · [${t('command.status.privacy')}](https://github.com/GreenScreen410/GreenBot-Discord/blob/main/PRIVACY.md) · [${t('command.status.support')}](https://discord.gg/7znkdKNxm8)`
+          )
         ])
       ])
     );

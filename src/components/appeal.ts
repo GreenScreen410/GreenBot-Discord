@@ -4,18 +4,49 @@ import { type RestClient, ui } from '@/core/index.js';
 import { db } from '@/db/index.js';
 import { users } from '@/db/schema/users.js';
 import { defineButton, defineModal } from '@/shared/bot.js';
-import { createTranslator, tDefault } from '@/shared/i18n.js';
+import { createTranslator, type TranslationKey, tDefault } from '@/shared/i18n.js';
 import { logger } from '@/shared/logger.js';
+
+export type AppealDecision = 'approve' | 'reject' | 'permanent_reject';
+
+const APPEAL_DECISIONS: Record<
+  AppealDecision,
+  {
+    color: number;
+    resolvedKey: TranslationKey;
+    resultKey: TranslationKey;
+    update: () => Partial<typeof users.$inferInsert>;
+  }
+> = {
+  approve: {
+    color: 0x00ff00,
+    resolvedKey: 'appeal.resolvedApproved',
+    resultKey: 'appeal.resultApproved',
+    update: () => ({ banned: false, appealedAt: null, appealRejectedAt: null })
+  },
+  reject: {
+    color: 0xff0000,
+    resolvedKey: 'appeal.resolvedRejected',
+    resultKey: 'appeal.resultRejected',
+    update: () => ({ appealedAt: null })
+  },
+  permanent_reject: {
+    color: 0x8b0000,
+    resolvedKey: 'appeal.resolvedPermanentlyRejected',
+    resultKey: 'appeal.resultPermanentlyRejected',
+    update: () => ({ appealRejectedAt: new Date() })
+  }
+};
 
 async function sendDm(rest: RestClient, recipientId: Snowflake, body: Record<string, unknown>): Promise<void> {
   const dm = await rest.post<APIDMChannel>(Routes.userChannels(), { body: { recipient_id: recipientId } });
   await rest.post(Routes.channelMessages(dm.id), { body });
 }
 
-async function notifyResult(rest: RestClient, targetId: Snowflake, language: string, approved: boolean): Promise<boolean> {
+async function notifyResult(rest: RestClient, targetId: Snowflake, language: string, resultKey: TranslationKey): Promise<boolean> {
   const t = createTranslator(language === 'en_US' ? 'en_US' : 'ko');
   try {
-    await sendDm(rest, targetId, { content: t(approved ? 'appeal.resultApproved' : 'appeal.resultRejected') });
+    await sendDm(rest, targetId, { content: t(resultKey) });
     return true;
   } catch (error: unknown) {
     logger.warn({ err: error, userId: targetId }, 'Failed to deliver an appeal result to the user');
@@ -64,7 +95,8 @@ export const submitAppeal = defineModal('appeal:submit', async (ctx) => {
 
   const row = ui.row(
     ui.button({ custom_id: `appeal:approve:${ctx.user.id}`, emoji: '✅', label: tDefault('appeal.approve'), style: 'success' }),
-    ui.button({ custom_id: `appeal:reject:${ctx.user.id}`, emoji: '❌', label: tDefault('appeal.reject'), style: 'danger' })
+    ui.button({ custom_id: `appeal:reject:${ctx.user.id}`, emoji: '❌', label: tDefault('appeal.reject'), style: 'secondary' }),
+    ui.button({ custom_id: `appeal:permanent_reject:${ctx.user.id}`, emoji: '🚫', label: tDefault('appeal.permanentReject'), style: 'danger' })
   );
 
   // Keep the claim provisional until Discord accepts the DM. A process exit also rolls it back.
@@ -73,7 +105,7 @@ export const submitAppeal = defineModal('appeal:submit', async (ctx) => {
       const [claimed] = await tx
         .update(users)
         .set({ appealedAt: submittedAt, appealRejectedAt: null })
-        .where(and(eq(users.id, ctx.user.id), eq(users.banned, true), isNull(users.appealedAt)))
+        .where(and(eq(users.id, ctx.user.id), eq(users.banned, true), isNull(users.appealedAt), isNull(users.appealRejectedAt)))
         .returning({ id: users.id });
 
       if (!claimed) return false;
@@ -90,39 +122,44 @@ export const submitAppeal = defineModal('appeal:submit', async (ctx) => {
 
   const [status] = await db.select({ banned: users.banned, rejectedAt: users.appealRejectedAt }).from(users).where(eq(users.id, ctx.user.id));
   if (!status?.banned) return ctx.editReply({ content: t('appeal.notBanned') });
-  if (status.rejectedAt) return ctx.editReply({ content: t('appeal.resultRejected') });
+  if (status.rejectedAt) return ctx.editReply({ content: t('appeal.resultPermanentlyRejected') });
   return ctx.editReply({ content: t('appeal.alreadySubmitted') });
 });
 
-export const resolveAppeal = defineButton('appeal:(approve|reject):*', async (ctx, [action, targetId]) => {
+export const resolveAppeal = defineButton('appeal:(approve|reject|permanent_reject):*', async (ctx, [action, targetId]) => {
   if (ctx.user.id !== process.env.OWNER_ID) {
     return ctx.reply({ content: ctx.t('appeal.notOwner'), ephemeral: true });
   }
 
+  const decision = APPEAL_DECISIONS[action as AppealDecision];
+  if (!decision) return;
+
   const t = ctx.t;
-  const approved = action === 'approve';
   await ctx.deferUpdate();
 
   const prev = ctx.message.embeds[0];
   if (!prev?.timestamp) return;
+  const submittedAt = new Date(prev.timestamp);
+  if (Number.isNaN(submittedAt.getTime())) return;
+
   // Older DMs were timestamped just after the claim. Never decide a later appeal with an old button.
   const [target] = await db
     .update(users)
-    .set(approved ? { banned: false, appealedAt: null } : { appealRejectedAt: new Date() })
-    .where(and(eq(users.id, targetId), eq(users.banned, true), lte(users.appealedAt, new Date(prev.timestamp)), isNull(users.appealRejectedAt)))
+    .set(decision.update())
+    .where(and(eq(users.id, targetId), eq(users.banned, true), lte(users.appealedAt, submittedAt), isNull(users.appealRejectedAt)))
     .returning({ language: users.language });
   if (!target) return;
 
-  const delivered = await notifyResult(ctx.rest, targetId, target.language, approved);
+  const delivered = await notifyResult(ctx.rest, targetId, target.language, decision.resultKey);
 
   const embed = ui.embed({
     ...prev,
-    color: approved ? 0x00ff00 : 0xff0000,
+    color: decision.color,
     fields: [
       ...(prev.fields ?? []),
       {
         name: t('appeal.result'),
-        value: [t(approved ? 'appeal.resolvedApproved' : 'appeal.resolvedRejected'), delivered ? null : t('appeal.dmDeliveryFailed')].filter(Boolean).join('\n')
+        value: [t(decision.resolvedKey), delivered ? null : t('appeal.dmDeliveryFailed')].filter(Boolean).join('\n')
       }
     ]
   });

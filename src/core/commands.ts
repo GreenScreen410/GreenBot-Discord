@@ -183,7 +183,7 @@ export interface ComponentDefinition {
   execute(ctx: ButtonContext | ModalContext, params: string[]): Promise<unknown>;
 }
 
-/** Compiles `appeal:open` and `appeal:(approve|reject):*` into an anchored RegExp. */
+/** Compiles `appeal:open` and `appeal:(approve|reject|permanent_reject):*` into an anchored RegExp. */
 export function compileCustomIdPattern(pattern: string): RegExp {
   const parts = pattern.split(':').map((part) => {
     if (part === '*') return '([^:]+)';

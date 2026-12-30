@@ -75,6 +75,10 @@ export class GatewayClient {
     return Math.round(total / this.shardPings.size);
   }
 
+  get shardCount(): number {
+    return this.expectedShardCount;
+  }
+
   on<K extends keyof ClientEventMap>(event: K, fn: Listener<ClientEventMap[K]>, once = false): void {
     this.listeners[event].add({ fn, once });
   }

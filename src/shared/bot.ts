@@ -66,15 +66,17 @@ type GuildCommandContext<Opts extends Record<string, OptionDef>> = BotContext<Om
   options: InferOptions<Opts>;
 };
 
-function appealButtonRow(t: TranslateFn, user: UserRecord) {
-  const submitted = user.appealedAt !== null;
-  const label = user.appealRejectedAt ? 'appeal.buttonRejected' : 'appeal.buttonPending';
+export function appealButtonRow(t: TranslateFn, user: Pick<UserRecord, 'appealedAt' | 'appealRejectedAt'>) {
+  const disabled = user.appealRejectedAt !== null || user.appealedAt !== null;
+  let label: 'appeal.button' | 'appeal.buttonPending' | 'appeal.buttonPermanentlyRejected' = 'appeal.button';
+  if (user.appealRejectedAt !== null) label = 'appeal.buttonPermanentlyRejected';
+  else if (user.appealedAt !== null) label = 'appeal.buttonPending';
   return ui.row(
     ui.button({
       custom_id: 'appeal:open',
-      label: t(submitted ? label : 'appeal.button'),
+      label: t(label),
       style: 'danger',
-      disabled: submitted
+      disabled
     })
   );
 }

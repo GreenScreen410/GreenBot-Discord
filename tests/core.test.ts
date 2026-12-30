@@ -43,8 +43,9 @@ test('a startup failure exits with an error status', () => {
 });
 
 test('button patterns capture only the expected fields', () => {
-  const pattern = compileCustomIdPattern('appeal:(approve|reject):*');
+  const pattern = compileCustomIdPattern('appeal:(approve|reject|permanent_reject):*');
   expect(pattern.exec('appeal:reject:123')?.slice(1)).toEqual(['reject', '123']);
+  expect(pattern.exec('appeal:permanent_reject:123')?.slice(1)).toEqual(['permanent_reject', '123']);
   expect(pattern.test('appeal:approve:123:extra')).toBe(false);
   expect(pattern.test('appeal:other:123')).toBe(false);
   expect(compileCustomIdPattern('a.b:(').test('axb:(')).toBe(false);

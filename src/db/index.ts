@@ -1,9 +1,10 @@
-import { drizzle } from 'drizzle-orm/node-postgres';
-import { logger } from '@/handler/logger.js';
+import { drizzle } from 'drizzle-orm/bun-sql';
 
 export const db = drizzle({
   connection: process.env.DATABASE_URL,
   casing: 'snake_case'
 });
 
-logger.info('Connected to database');
+export async function closeDb(): Promise<void> {
+  await db.$client.close();
+}

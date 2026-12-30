@@ -1,69 +1,119 @@
-import { type ChatInputCommandInteraction, type ColorResolvable, EmbedBuilder, type SlashCommandSubcommandBuilder, time } from 'discord.js';
-import { tierColors, tierEmojis } from '../boj.js';
+import { escapeMarkdown, opt, ui } from '@/core/index.js';
+import { tierColors, tierEmojis } from '@/lib/boj.js';
+import { fetchSolvedAc } from '@/lib/solved-ac.js';
+import { defineSubcommand } from '@/shared/bot.js';
+import { logger } from '@/shared/logger.js';
 
-interface User {
+interface SolvedUser {
   handle: string;
-  profileImageUrl: string;
-  tier: number;
+  bio: string | null;
+  profileImageUrl: string | null;
+  tier: number | null;
   rating: number;
   class: number;
-  rank: number;
   solvedCount: number;
-  voteCount: number;
-  rivalCount: number;
-  reverseRivalCount: number;
-  stardusts: number;
-  coins: number;
-  proUntil: string;
-  backgroundId: string;
+  noRatingSolvedCount: number;
+  reputation: number;
+  currentStreak: number;
+  maxStreak: number;
+  background: {
+    backgroundImageUrl: string;
+    fallbackBackgroundImageUrl: string | null;
+  } | null;
 }
 
-export const data = (subcommand: SlashCommandSubcommandBuilder) =>
-  subcommand
-    .setName('user')
-    .setNameLocalizations({
-      ko: '유저'
-    })
-    .setDescription('Loads information about a Baekjoon Online Judge user.')
-    .setDescriptionLocalizations({
-      ko: '백준 유저 정보를 불러옵니다.'
-    })
-    .addStringOption((option) =>
-      option
-        .setName('handle')
-        .setNameLocalizations({
-          ko: '핸들'
-        })
-        .setDescription('Enter the user handle.')
-        .setDescriptionLocalizations({
-          ko: '사용자 핸들을 입력해 주세요.'
-        })
-        .setRequired(true)
-    );
+async function getProfile(handle: string, language: string) {
+  if (!handle || handle === '.' || handle === '..') return null;
 
-export async function execute(interaction: ChatInputCommandInteraction) {
-  const handle = interaction.options.getString('handle');
+  const encodedHandle = encodeURIComponent(handle);
+  const query = new URLSearchParams({ lang: language });
+  let user = await fetchSolvedAc<SolvedUser>(`users/${encodedHandle}`, query);
+  if (!user) {
+    const linked = await fetchSolvedAc<{ handle: string }>(`users/by-judge/boj/${encodedHandle}`);
+    if (linked) user = await fetchSolvedAc<SolvedUser>(`users/${encodeURIComponent(linked.handle)}`, query);
+  }
+  if (!user) return null;
 
-  const user = (await fetch(`https://solved.ac/api/v3/user/show?handle=${handle}`).then((res) => res.json())) as User;
-  const background = await fetch(`https://solved.ac/api/v3/background/show?backgroundId=${user.backgroundId}`).then((res) => res.json());
-
-  const embed = new EmbedBuilder()
-    .setURL(`https://solved.ac/profile/${handle}`)
-    .setThumbnail(user.profileImageUrl ?? 'https://static.solved.ac/misc/360x360/default_profile.png')
-    .setColor(tierColors[user.tier] as ColorResolvable)
-    .setTitle(`${tierEmojis[user.tier]} ${user.handle}`)
-    .setDescription(user.rating.toLocaleString())
-    .addFields(
-      { name: '🔢 클래스', value: user.class.toLocaleString(), inline: true },
-      { name: '🏆 순위', value: user.rank.toLocaleString(), inline: true },
-      { name: '✏️ 해결한 문제', value: user.solvedCount.toLocaleString(), inline: true },
-      { name: '🤝 기여한 문제', value: user.voteCount.toLocaleString(), inline: true },
-      { name: '👤 라이벌', value: user.rivalCount.toLocaleString(), inline: true },
-      { name: '👤 역라이벌', value: user.reverseRivalCount.toLocaleString(), inline: true },
-      { name: '🌟 별조각', value: user.stardusts.toLocaleString(), inline: true },
-      { name: '🪙 코인', value: (user.coins * 0.01).toLocaleString(), inline: true },
-      { name: '♥️ 프로 기간', value: time(Math.floor(new Date(user.proUntil).getTime() / 1000)), inline: true }
-    )
-    .setImage(background.backgroundImageUrl);
-  await interaction.editReply({ embeds: [embed] });
+  const ranking = await fetchSolvedAc<{ exact: { rank: number } | null }>('rankings/users/search', new URLSearchParams({ q: user.handle })).catch(
+    (error: unknown) => {
+      logger.warn({ err: error }, 'Failed to fetch solved.ac user rank');
+      return null;
+    }
+  );
+  return { user, rank: ranking?.exact?.rank ?? 0 };
 }
+
+function formatBio(bio: string | null) {
+  const characters = Array.from(bio?.trim().replace(/\s+/g, ' ') ?? '');
+  const text = escapeMarkdown(characters.slice(0, 240).join(''));
+  return characters.length > 240 ? `${text}…` : text;
+}
+
+function resolveTierDisplay(tier: number, t: (key: 'command.boj.user.master') => string) {
+  if (tier === 31) return { color: 0x824bdc, label: `👑 ${t('command.boj.user.master')} ·` };
+  return {
+    color: Number.parseInt((tierColors[tier] ?? tierColors[0]).replace('#', ''), 16),
+    label: tierEmojis[tier] ?? tierEmojis[0]
+  };
+}
+
+export default defineSubcommand({
+  name: { en: 'user', ko: '유저' },
+  description: {
+    en: 'Looks up a solved.ac profile by handle or linked Baekjoon ID.',
+    ko: 'solved.ac 핸들이나 연동된 백준 아이디로 프로필을 조회합니다.'
+  },
+  options: {
+    handle: opt.string({
+      name: { en: 'handle', ko: '핸들' },
+      description: {
+        en: 'Enter a solved.ac handle or linked Baekjoon ID.',
+        ko: 'solved.ac 핸들이나 연동된 백준 아이디를 입력해 주세요.'
+      },
+      maxLength: 64,
+      required: true
+    })
+  },
+
+  async execute(ctx) {
+    await ctx.deferReply();
+    const handle = ctx.options.handle.trim();
+    const language = ctx.userLocale === 'en_US' ? 'en' : 'ko';
+    const profile = await getProfile(handle, language);
+    if (!profile) return ctx.error.invalidArgument();
+
+    const { user, rank } = profile;
+    const t = ctx.t;
+    const formatDays = new Intl.NumberFormat(language, { style: 'unit', unit: 'day', unitDisplay: 'long' });
+    const { color, label: tierLabel } = resolveTierDisplay(user.tier ?? 0, t);
+
+    const rating = `${t('command.boj.user.rating')} **${user.rating.toLocaleString(language)}**`;
+    const description = [rating, formatBio(user.bio)].filter(Boolean).join('\n');
+    const solved = [
+      user.solvedCount.toLocaleString(language),
+      ...(user.noRatingSolvedCount > 0 ? [`${t('command.boj.user.unratedSolved')} ${user.noRatingSolvedCount.toLocaleString(language)}`] : [])
+    ];
+
+    const fields = [
+      { name: `🔢 ${t('command.boj.user.class')}`, value: user.class.toLocaleString(language), inline: true },
+      { name: `✏️ ${t('command.boj.user.solvedCount')}`, value: solved.join(' · '), inline: true },
+      { name: `🤝 ${t('command.boj.user.reputation')}`, value: user.reputation.toLocaleString(language), inline: true },
+      ...(rank > 0 ? [{ name: `🏆 ${t('command.boj.user.rank')}`, value: rank.toLocaleString(language), inline: true }] : []),
+      { name: `🔥 ${t('command.boj.user.currentStreak')}`, value: formatDays.format(user.currentStreak), inline: true },
+      { name: `⏱️ ${t('command.boj.user.maxStreak')}`, value: formatDays.format(user.maxStreak), inline: true }
+    ];
+
+    const imageUrl = user.background?.fallbackBackgroundImageUrl ?? user.background?.backgroundImageUrl;
+    const embed = ui.embed({
+      url: `https://solved.ac/u/${encodeURIComponent(user.handle)}`,
+      thumbnail: { url: user.profileImageUrl ?? 'https://static.solved.ac/misc/360x360/default_profile.png' },
+      color,
+      title: `${tierLabel} ${user.handle}`,
+      description,
+      ...(imageUrl ? { image: { url: imageUrl } } : {}),
+      fields
+    });
+
+    await ctx.editReply({ embeds: [embed], allowed_mentions: { parse: [] } });
+  }
+});

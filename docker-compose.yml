@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   postgres:
     image: postgres:16-alpine
@@ -7,9 +5,14 @@ services:
     environment:
       - POSTGRES_DB=greenbot_database
       - POSTGRES_USER=greenbot
-      - POSTGRES_PASSWORD=m6lClJ2RNHf7FC01
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in .env}
     volumes:
       - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U greenbot -d greenbot_database"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     restart: always
 
   lavalink:
@@ -17,29 +20,53 @@ services:
     container_name: greenbot-lavalink
     ports:
       - "2333:2333"
+    environment:
+      - LAVALINK_PASSWORD=${LAVALINK_PASSWORD:?LAVALINK_PASSWORD is required in .env}
     volumes:
       - ./lavalink/application.yml:/opt/Lavalink/application.yml
+      # Holds the patched youtube-plugin (itag 18 content-length fix). The dependency is
+      # commented out in application.yml so Lavalink cannot re-download the release over it.
+      # Mounting this shadows the image's own plugin dir, so every plugin must live here.
+      - ./lavalink/plugins:/opt/Lavalink/plugins
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -H \"Authorization: $$LAVALINK_PASSWORD\" http://localhost:2333/version >/dev/null 2>&1 || wget -qO- --header=\"Authorization: $$LAVALINK_PASSWORD\" http://localhost:2333/version >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
     restart: always
 
   greenbot:
     build: .
     image: greenbot:latest
     container_name: greenbot-discord
+    stop_grace_period: 15s
     restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "test -f \"$$GREENBOT_READY_FILE\""]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 60s
     depends_on:
-      - postgres
-      - lavalink
+      postgres:
+        condition: service_healthy
+      lavalink:
+        condition: service_healthy
     volumes:
       - ./.env:/app/.env
       - ./logs:/app/logs
     environment:
       - NODE_ENV=production
+      - GREENBOT_READY_FILE=/tmp/greenbot-ready
+      # Every date the bot deals with is a Korean one, and the base image would otherwise run on UTC,
+      # which puts "today" a day behind between midnight and 09:00 KST.
+      - TZ=Asia/Seoul
       # Connect to the local postgres container using the service name
-      - DATABASE_URL=postgres://greenbot:m6lClJ2RNHf7FC01@postgres:5432/greenbot_database
-      # Connect to the local lavalink container
+      - DATABASE_URL=postgres://greenbot:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in .env}@postgres:5432/greenbot_database
+      # Connect to the local lavalink container. Port is hardcoded to 2333 in
+      # src/shared/lavalink.ts, so only the host needs to be supplied here.
       - SERVER_IP=lavalink
-      - LAVALINK_HOST=lavalink
-      - LAVALINK_PORT=2333
 
 volumes:
   postgres-data:

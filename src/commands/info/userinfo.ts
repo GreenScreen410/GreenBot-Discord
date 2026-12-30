@@ -1,19 +1,8 @@
 import os from 'node:os';
-import {
-  type ChatInputCommandInteraction,
-  ContainerBuilder,
-  MediaGalleryBuilder,
-  MediaGalleryItemBuilder,
-  MessageFlags,
-  SectionBuilder,
-  SeparatorSpacingSize,
-  SlashCommandBuilder,
-  TextDisplayBuilder,
-  ThumbnailBuilder,
-  TimestampStyles,
-  time,
-  version
-} from 'discord.js';
+import { type APIRole, type APIUser, Routes, SeparatorSpacingSize } from 'discord-api-types/v10';
+import { type ContainerChild, decodeUserFlags, opt, snowflakeToDate, time, ui } from '@/core/index.js';
+import { defineCommand } from '@/shared/bot.js';
+import type { TranslationKey } from '@/shared/i18n.js';
 
 const knownFlags = new Set([
   'Staff',
@@ -30,105 +19,92 @@ const knownFlags = new Set([
   'ActiveDeveloper'
 ]);
 
-export default {
-  data: new SlashCommandBuilder()
-    .setName('userinfo')
-    .setNameLocalizations({
-      ko: '유저정보'
+export default defineCommand({
+  name: { en: 'userinfo', ko: '유저정보' },
+  description: {
+    en: 'Shows the information of the user.',
+    ko: '해당 유저의 정보를 보여줍니다. 그린Bot의 정보를 요청할 경우 특별한 정보가 추가됩니다.'
+  },
+  options: {
+    user: opt.user({
+      name: { en: 'user', ko: '유저' },
+      description: {
+        en: 'Select the user to check the information.',
+        ko: '정보를 확인할 유저를 선택해 주세요.'
+      },
+      required: true
     })
-    .setDescription('Shows the information of the user.')
-    .setDescriptionLocalizations({
-      ko: '해당 유저의 정보를 보여줍니다. 그린Bot의 정보를 요청할 경우 특별한 정보가 추가됩니다.'
-    })
-    .addUserOption((option) =>
-      option
-        .setName('user')
-        .setNameLocalizations({
-          ko: '유저'
-        })
-        .setDescription('Select the user to check the information.')
-        .setDescriptionLocalizations({
-          ko: '정보를 확인할 유저를 선택해 주세요.'
-        })
-        .setRequired(true)
-    ),
+  },
 
-  async execute(interaction: ChatInputCommandInteraction<'cached'>) {
-    await interaction.deferReply();
-    const member = interaction.options.getMember('user');
-    if (member == null) return;
+  async execute(ctx) {
+    await ctx.deferReply();
+    const resolved = ctx.options.user;
+    if (!resolved.member) return ctx.error.invalidArgument();
 
-    const t = interaction.i18n;
-    const user = await member.user.fetch();
-    const avatarURL = user.displayAvatarURL({ extension: 'png', size: 4096 });
-    const roles = member.roles.cache.filter((role) => role.id !== interaction.guildId).sort((a, b) => b.position - a.position);
+    const t = ctx.t;
+    const [user, guildRoles] = await Promise.all([
+      ctx.rest.get<APIUser>(Routes.user(resolved.user.id)),
+      ctx.rest.get<APIRole[]>(Routes.guildRoles(ctx.guildId))
+    ]);
 
-    const container = new ContainerBuilder().setAccentColor(member.displayColor);
+    const roleSet = new Set(resolved.member.roles);
+    const roles = guildRoles.filter((r) => roleSet.has(r.id) && r.id !== ctx.guildId).sort((a, b) => b.position - a.position);
+    const displayColor = roles.find((r) => r.color !== 0)?.color;
 
-    // 기본 정보 + 썸네일
-    const nickname = member.nickname ? ` (${member.nickname})` : '';
-    const joinedAt =
-      member.joinedTimestamp != null
-        ? `${time(new Date(member.joinedTimestamp), TimestampStyles.LongDate)} (${time(new Date(member.joinedTimestamp), TimestampStyles.RelativeTime)})`
-        : t('command.userinfo.unknown');
+    const avatarURL = ctx.rest.userAvatar(user, { extension: 'png', size: 4096 });
 
+    const nickname = resolved.member.nick ? ` (${resolved.member.nick})` : '';
+    const joinedAt = resolved.member.joined_at
+      ? `${time(new Date(resolved.member.joined_at), 'D')} (${time(new Date(resolved.member.joined_at), 'R')})`
+      : t('command.userinfo.unknown');
+
+    const createdAt = snowflakeToDate(user.id);
     const lines = [
-      `${t('command.userinfo.name')}:** ${user.username}${nickname}${user.bot ? ' 🤖' : ''}`,
-      `${t('command.userinfo.id')}:** ${user.id}`,
-      `${t('command.userinfo.createdAt')}:** ${time(user.createdAt, TimestampStyles.LongDate)} (${time(user.createdAt, TimestampStyles.RelativeTime)})`,
-      `${t('command.userinfo.joinedAt')}:** ${joinedAt}`
-    ].map((s) => `**${s}`);
-    if (member.premiumSince) {
-      lines.push(
-        `**${t('command.userinfo.premiumSince')}:** ${time(member.premiumSince, TimestampStyles.LongDate)} (${time(member.premiumSince, TimestampStyles.RelativeTime)})`
-      );
+      `**${t('command.userinfo.name')}:** ${user.username}${nickname}${user.bot ? ' 🤖' : ''}`,
+      `**${t('command.userinfo.id')}:** ${user.id}`,
+      `**${t('command.userinfo.createdAt')}:** ${time(createdAt, 'D')} (${time(createdAt, 'R')})`,
+      `**${t('command.userinfo.joinedAt')}:** ${joinedAt}`
+    ];
+    if (resolved.member.premium_since) {
+      const since = new Date(resolved.member.premium_since);
+      lines.push(`**${t('command.userinfo.premiumSince')}:** ${time(since, 'D')} (${time(since, 'R')})`);
     }
-    const info = lines.join('\n');
 
-    const section = new SectionBuilder()
-      .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${user.tag}`), new TextDisplayBuilder().setContent(info))
-      .setThumbnailAccessory(new ThumbnailBuilder().setURL(avatarURL));
+    const tag = user.discriminator === '0' ? user.username : `${user.username}#${user.discriminator}`;
+    const children: ContainerChild[] = [ui.section([`## ${tag}`, lines.join('\n')], ui.thumbnail(avatarURL))];
 
-    container.addSectionComponents(section);
-
-    // 배지
-    const flags = user.flags?.toArray() ?? [];
-    const badges = flags.filter((f) => knownFlags.has(f)).map((f) => t(`command.userinfo.flags.${f}`));
+    const badges = decodeUserFlags(user.public_flags)
+      .filter((f) => knownFlags.has(f))
+      .map((f) => t(`command.userinfo.flags.${f}` as TranslationKey));
     if (badges.length > 0) {
-      container.addSeparatorComponents((separator) => separator.setSpacing(SeparatorSpacingSize.Small).setDivider(true));
-      container.addTextDisplayComponents((text) => text.setContent(`**${t('command.userinfo.badges')}:** ${badges.join(', ')}`));
+      children.push(ui.sep(true, SeparatorSpacingSize.Small), ui.text(`**${t('command.userinfo.badges')}:** ${badges.join(', ')}`));
     }
 
-    // 역할
-    if (roles.size > 0) {
-      container.addSeparatorComponents((separator) => separator.setSpacing(SeparatorSpacingSize.Small).setDivider(true));
-      container.addTextDisplayComponents((text) =>
-        text.setContent(`**${t('command.userinfo.roles', { count: roles.size })}:** ${roles.map((role) => role.toString()).join(' ')}`)
+    if (roles.length > 0) {
+      children.push(
+        ui.sep(true, SeparatorSpacingSize.Small),
+        ui.text(`**${t('command.userinfo.roles', { count: roles.length })}:** ${roles.map((r) => `<@&${r.id}>`).join(' ')}`)
       );
     }
 
-    // 배너
-    const bannerURL = user.bannerURL({ extension: 'png', size: 4096 });
-    if (bannerURL) {
-      container.addSeparatorComponents((separator) => separator.setSpacing(SeparatorSpacingSize.Small).setDivider(true));
-      container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(bannerURL)));
+    if (user.banner) {
+      const bannerURL = ctx.rest.cdn.banner(user.id, user.banner, { extension: 'png', size: 4096 });
+      children.push(ui.sep(true, SeparatorSpacingSize.Small), ui.gallery([bannerURL]));
     }
 
-    // 봇 정보
-    if (user.id === process.env.BOT_ID) {
-      container.addSeparatorComponents((separator) => separator.setSpacing(SeparatorSpacingSize.Small).setDivider(true));
-      container.addTextDisplayComponents((text) =>
-        text.setContent(
+    if (user.id === ctx.app.user.id) {
+      children.push(
+        ui.sep(true, SeparatorSpacingSize.Small),
+        ui.text(
           `### ${t('command.userinfo.botInfo')}\n` +
             `**${t('command.userinfo.botOs')}:** ${os.platform()} ${os.arch()} ${os.release()}\n` +
             `**${t('command.userinfo.botMemory')}:** ${(process.memoryUsage().rss / 1024 ** 3).toFixed(2)}GB / ${(os.totalmem() / 1024 ** 3).toFixed(2)}GB\n` +
             `💻 **CPU:** ${os.cpus()[0].model}\n` +
-            `📂 **Node.js:** ${process.version}\n` +
-            `📦 **discord.js:** ${version}`
+            `🥟 **Bun:** v${Bun.version}`
         )
       );
     }
 
-    await interaction.editReply({ components: [container], flags: MessageFlags.IsComponentsV2 });
+    await ctx.editReply({ ...ui.v2([ui.container(children, displayColor)]), allowed_mentions: { parse: [] } });
   }
-};
+});

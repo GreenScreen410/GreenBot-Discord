@@ -27,32 +27,26 @@ jobs:
             --exclude='node_modules' \
             --exclude='.env' \
             --exclude='logs' \
-            --exclude='lavalink' \
+            --exclude='/lavalink/' \
             ./ /home/ubuntu/GreenBot-Discord/
 
       - name: Deploy with Docker Compose
         run: |
+          set -e
           cd /home/ubuntu/GreenBot-Discord
-          docker compose down
-          docker compose up -d --build
-
-          # If the backup dump exists, restore it to the newly created postgres container
-          if [ -f /home/ubuntu/greenbot_dump.sql ]; then
-            echo "=== Found greenbot_dump.sql. Starting restore... ==="
-            
-            # Wait for postgres to be ready (up to 30s)
-            for i in {1..30}; do
-              if docker exec greenbot-postgres pg_isready -U greenbot -d greenbot_database; then
-                break
-              fi
-              echo "Waiting for postgres to become ready..."
-              sleep 1
-            done
-
-            # Restore the database
-            cat /home/ubuntu/greenbot_dump.sql | docker exec -i greenbot-postgres psql -U greenbot -d greenbot_database
-            
-            # Move the dump file to prevent importing it again on subsequent deploys
-            mv /home/ubuntu/greenbot_dump.sql /home/ubuntu/greenbot_dump.sql.imported
-            echo "=== Restore completed! ==="
+          dump=/home/ubuntu/greenbot_dump.sql
+          docker compose up -d --wait --wait-timeout 60 postgres
+          run_psql() {
+            docker exec -i greenbot-postgres psql -X -v ON_ERROR_STOP=1 -U greenbot -d greenbot_database "$@"
+          }
+          if [ -f "$dump" ]; then
+            # A plain, single-database dump must either load completely or roll back.
+            run_psql --single-transaction -f - < "$dump"
+            mv "$dump" "$dump.imported"
           fi
+          if ! run_psql -c 'SELECT appealed_at, appeal_rejected_at FROM public.users LIMIT 0' >/dev/null \
+            || ! run_psql -c 'SELECT color_best FROM public.activities LIMIT 0' >/dev/null; then
+            echo '::error::Check the database schema. Back up 1.22.3 databases and run scripts/upgrade-1.22.3.sql before deployment. For a new database, run bun run db:push.'
+            exit 1
+          fi
+          docker compose up -d --build --wait --wait-timeout 180

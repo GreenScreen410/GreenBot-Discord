@@ -1,12 +1,12 @@
 import dayjs from 'dayjs';
 import duration from 'dayjs/plugin/duration.js';
-import { type ChatInputCommandInteraction, EmbedBuilder, SlashCommandBuilder } from 'discord.js';
-import { isInSameVoiceChannel } from '@/utils/voice.js';
+import { ui } from '@/core/index.js';
+import { defineCommand } from '@/shared/bot.js';
 
 dayjs.extend(duration);
 
 function progressBar(current: number, total: number, size = 14): string {
-  const position = Math.round((size * Math.min(current, total)) / total);
+  const position = Math.round((size * current) / total);
   const bar = `${'▬'.repeat(position)}🔘${'▬'.repeat(size - position)}`;
 
   const formatTime = (ms: number) => {
@@ -17,39 +17,36 @@ function progressBar(current: number, total: number, size = 14): string {
   return `${formatTime(current)} ┃ ${bar} ┃ ${formatTime(total)}`;
 }
 
-export default {
-  data: new SlashCommandBuilder()
-    .setName('nowplaying')
-    .setNameLocalizations({
-      ko: '재생중'
-    })
-    .setDescription('Shows the currently playing music information.')
-    .setDescriptionLocalizations({
-      ko: '현재 재생중인 음악 정보를 알려줍니다.'
-    }),
+export default defineCommand({
+  name: { en: 'nowplaying', ko: '재생중' },
+  description: { en: 'Shows the currently playing music information.', ko: '현재 재생중인 음악 정보를 알려줍니다.' },
 
-  async execute(interaction: ChatInputCommandInteraction<'cached'>) {
-    const player = interaction.client.lavalink.getPlayer(interaction.guildId);
+  async execute(ctx) {
+    if (!ctx.app.voiceStates.isInSameChannel(ctx.guildId, ctx.user.id, ctx.app.user.id)) return ctx.error.pleaseJoinSameVoiceChannel();
+    await ctx.deferReply();
+    const player = ctx.lavalink.getPlayer(ctx.guildId);
     const currentTrack = player?.queue.current;
-    if (!currentTrack) return interaction.error.musicQueueIsEmpty();
-    if (!isInSameVoiceChannel(interaction)) return interaction.error.pleaseJoinSameVoiceChannel();
+    if (!currentTrack) return ctx.error.musicQueueIsEmpty();
 
     const { info } = currentTrack;
-    const bar = progressBar(player.position, info.duration);
-    const percent = Math.round((player.position / info.duration) * 100);
+    const position = Math.max(0, Math.min(player.position, info.duration));
+    const t = ctx.t;
 
-    const embed = new EmbedBuilder()
-      .setColor('Random')
-      .setTitle(interaction.i18n('command.nowplaying.title'))
-      .setDescription(info.title)
-      .setURL(info.uri)
-      .addFields(
-        { name: interaction.i18n('command.nowplaying.author'), value: info.author, inline: true },
-        { name: interaction.i18n('command.nowplaying.source'), value: info.sourceName, inline: true },
-        { name: interaction.i18n('command.nowplaying.progress', { percent }), value: bar }
-      );
-    if (info.artworkUrl) embed.setThumbnail(info.artworkUrl);
+    const embed = ui.embed({
+      color: ui.randomColor(),
+      title: t('command.nowplaying.title'),
+      description: info.title,
+      ...(info.uri ? { url: info.uri } : {}),
+      ...(info.artworkUrl ? { thumbnail: { url: info.artworkUrl } } : {}),
+      fields: [
+        { name: t('command.nowplaying.author'), value: info.author, inline: true },
+        { name: t('command.nowplaying.source'), value: info.sourceName, inline: true },
+        info.isStream || info.duration <= 0
+          ? { name: t('command.nowplaying.progress'), value: t('command.nowplaying.live') }
+          : { name: `${t('command.nowplaying.progress')}: ${Math.round((position / info.duration) * 100)}%`, value: progressBar(position, info.duration) }
+      ]
+    });
 
-    await interaction.reply({ embeds: [embed] });
+    await ctx.editReply({ embeds: [embed] });
   }
-};
+});

@@ -1,10 +1,7 @@
-import { type Client, Events } from 'discord.js';
 import type { ChannelDeletePacket, VoicePacket, VoiceServer, VoiceState } from 'lavalink-client';
+import { defineEvent } from '@/shared/events.js';
 
-export default {
-  name: Events.Raw,
-
-  async execute(client: Client, d: unknown) {
-    client.lavalink.sendRawData(d as VoicePacket | VoiceServer | VoiceState | ChannelDeletePacket);
-  }
-};
+export default defineEvent('client', 'raw', (app, packet) => {
+  app.voiceStates.ingest(packet);
+  return app.lavalink.sendRawData(packet as unknown as VoicePacket | VoiceServer | VoiceState | ChannelDeletePacket);
+});

@@ -1,59 +1,53 @@
-import { type ChatInputCommandInteraction, ContainerBuilder, MessageFlags, SlashCommandBuilder, time } from 'discord.js';
+import { opt, time, ui } from '@/core/index.js';
+import { defineCommand } from '@/shared/bot.js';
 
-export default {
-  data: new SlashCommandBuilder()
-    .setName('urban')
-    .setNameLocalizations({
-      ko: '어반사전'
+interface UrbanEntry {
+  word: string;
+  permalink: string;
+  definition: string;
+  example: string;
+  author: string;
+  written_on: string;
+}
+
+export default defineCommand({
+  name: { en: 'urban', ko: '어반사전' },
+  description: {
+    en: 'Searches for a word in the Urban Dictionary.',
+    ko: '인터넷 영어 오픈사전인 어반사전에서 단어를 검색합니다.'
+  },
+  options: {
+    word: opt.string({
+      name: { en: 'word', ko: '단어' },
+      description: { en: 'Please enter a word.', ko: '단어를 입력해 주세요.' },
+      required: true
     })
-    .setDescription('Searches for a word in the Urban Dictionary.')
-    .setDescriptionLocalizations({
-      ko: '인터넷 영어 오픈사전인 어반사전에서 단어를 검색합니다.'
-    })
-    .addStringOption((option) =>
-      option
-        .setName('word')
-        .setNameLocalizations({
-          ko: '단어'
-        })
-        .setDescription('Please enter a word.')
-        .setDescriptionLocalizations({
-          ko: '단어를 입력해 주세요.'
-        })
-        .setRequired(true)
-    ),
+  },
 
-  async execute(interaction: ChatInputCommandInteraction) {
-    await interaction.deferReply();
+  async execute(ctx) {
+    await ctx.deferReply();
+    const res = await fetch(`https://api.urbandictionary.com/v0/define?term=${encodeURIComponent(ctx.options.word)}`, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return ctx.error.unknownError();
 
-    const word = interaction.options.getString('word', true);
-    const res = await fetch(`https://api.urbandictionary.com/v0/define?term=${encodeURIComponent(word)}`);
-    if (!res.ok) return interaction.error.unknownError();
-
-    const response = await res.json();
+    const response = (await res.json()) as { list?: UrbanEntry[] };
     const data = response.list?.[0];
-    if (!data) return interaction.error.invalidArgument();
+    if (!data) return ctx.error.invalidArgument();
 
-    const t = interaction.i18n;
-    const definition = data.definition
-      ? data.definition.length > 1024
-        ? `${data.definition.slice(0, 1021)}...`
-        : data.definition
-      : t('command.urban.noDefinition');
-    const example = data.example ? (data.example.length > 1024 ? `${data.example.slice(0, 1021)}...` : data.example) : t('command.urban.noExample');
+    const t = ctx.t;
+    const truncate = (s: string | undefined, fallback: string) => (s ? (s.length > 1024 ? `${s.slice(0, 1021)}...` : s) : fallback);
+    const definition = truncate(data.definition, t('command.urban.noDefinition'));
+    const example = truncate(data.example, t('command.urban.noExample'));
 
-    const container = new ContainerBuilder()
-      .addTextDisplayComponents(
-        (textDisplay) => textDisplay.setContent(`## [${data.word}](${data.permalink})`),
-        (textDisplay) => textDisplay.setContent(definition)
-      )
-      .addTextDisplayComponents(
-        (textDisplay) => textDisplay.setContent(t('command.urban.example')),
-        (textDisplay) => textDisplay.setContent(example)
-      )
-      .addTextDisplayComponents((textDisplay) =>
-        textDisplay.setContent(`-# ${t('command.urban.author')}: ${data.author} · ${t('command.urban.writtenOn')}: ${time(new Date(data.written_on))}`)
-      );
-    await interaction.editReply({ components: [container], flags: MessageFlags.IsComponentsV2 });
+    await ctx.editReply(
+      ui.v2([
+        ui.container([
+          ui.text(`## [${data.word}](${data.permalink})`),
+          ui.text(definition),
+          ui.text(t('command.urban.example')),
+          ui.text(example),
+          ui.text(`-# ${t('command.urban.author')}: ${data.author} · ${t('command.urban.writtenOn')}: ${time(new Date(data.written_on))}`)
+        ])
+      ])
+    );
   }
-};
+});

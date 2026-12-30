@@ -1,48 +1,55 @@
-import { type ChatInputCommandInteraction, EmbedBuilder, SlashCommandBuilder } from 'discord.js';
 import { eq, sql } from 'drizzle-orm';
-import { activities } from '@/db/schema/users.js';
+import { ui } from '@/core/index.js';
 import { db } from '@/db/index.js';
+import { activities } from '@/db/schema/users.js';
+import { fitsMoneyLimit, MAX_MONEY } from '@/lib/money.js';
+import { defineCommand } from '@/shared/bot.js';
 
-export default {
-  data: new SlashCommandBuilder()
-    .setName('allowance')
-    .setNameLocalizations({
-      ko: '용돈'
-    })
-    .setDescription('Receive an allowance. You can receive it once a day.')
-    .setDescriptionLocalizations({
-      ko: '용돈을 받습니다. 하루에 한 번 받을 수 있습니다.'
-    }),
+const ALLOWANCE = 200000n;
 
-  async execute(interaction: ChatInputCommandInteraction) {
-    await interaction.deferReply();
-    const [activity] = await db.select({ lastClaim: activities.lastClaim }).from(activities).where(eq(activities.id, interaction.user.id));
+export default defineCommand({
+  name: { en: 'allowance', ko: '용돈' },
+  description: {
+    en: 'Receive an allowance. You can receive it once a day.',
+    ko: '용돈을 받습니다. 하루에 한 번 받을 수 있습니다.'
+  },
 
-    const lastClaimDate = activity?.lastClaim ?? new Date(0);
-    const currentDate = new Date();
-
-    if (lastClaimDate.getTime() + 86400000 > currentDate.getTime()) return interaction.error.allowanceOnceADay();
-
+  async execute(ctx) {
+    await ctx.deferReply();
     const [updated] = await db
       .insert(activities)
-      .values({
-        id: interaction.user.id,
-        money: 200000n,
-        lastClaim: currentDate
-      })
+      .values({ id: ctx.user.id, money: ALLOWANCE, lastClaim: sql`NOW()` })
       .onConflictDoUpdate({
         target: activities.id,
         set: {
-          money: sql`${activities.money} + 200000`,
-          lastClaim: currentDate
-        }
+          money: sql`${activities.money} + ${ALLOWANCE}`,
+          lastClaim: sql`NOW()`
+        },
+        setWhere: sql`(${activities.lastClaim} IS NULL OR ${activities.lastClaim} <= NOW() - INTERVAL '24 hours') AND ${activities.money} <= ${MAX_MONEY - ALLOWANCE}`
       })
       .returning({ money: activities.money });
 
-    const embed = new EmbedBuilder()
-      .setColor('Random')
-      .setTitle('🏦 용돈')
-      .setDescription(`200,000₩을 받았습니다.\n현재 잔액: ${(updated?.money ?? 0n).toLocaleString()}₩`);
-    await interaction.editReply({ embeds: [embed] });
+    if (!updated) {
+      const [state] = await db
+        .select({
+          money: activities.money,
+          onCooldown: sql<boolean>`${activities.lastClaim} IS NOT NULL AND ${activities.lastClaim} > NOW() - INTERVAL '24 hours'`
+        })
+        .from(activities)
+        .where(eq(activities.id, ctx.user.id));
+      if (state?.onCooldown) return ctx.error.allowanceOnceADay();
+      if (state && !fitsMoneyLimit(state.money, ALLOWANCE)) return ctx.error.allowanceLimitExceeded();
+      return ctx.error.tooFast();
+    }
+
+    await ctx.editReply({
+      embeds: [
+        ui.embed({
+          color: ui.randomColor(),
+          title: '🏦 용돈',
+          description: `200,000₩을 받았습니다.\n현재 잔액: ${updated.money.toLocaleString()}₩`
+        })
+      ]
+    });
   }
-};
+});

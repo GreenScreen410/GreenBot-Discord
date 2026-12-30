@@ -1,13 +1,8 @@
-import { SlashCommandBuilder } from 'discord.js';
+import { defineCommandGroup } from '@/core/index.js';
+import user from './quaver/user.js';
 
-export default {
-  data: new SlashCommandBuilder()
-    .setName('quaver')
-    .setNameLocalizations({
-      ko: '퀘이버'
-    })
-    .setDescription('Quaver game related commands.')
-    .setDescriptionLocalizations({
-      ko: '퀘이버 게임 관련 명령어입니다.'
-    })
-};
+export default defineCommandGroup({
+  name: { en: 'quaver', ko: '퀘이버' },
+  description: { en: 'Quaver game related commands.', ko: '퀘이버 게임 관련 명령어입니다.' },
+  subcommands: [user]
+});

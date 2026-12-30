@@ -1,9 +1,7 @@
 node_modules/
-dist/
 .env
-.dpy/
 logs/
-.vscode/
-drizzle/
-display-components.mdx
-lavalink/
+.kateproject
+docker-compose.override.yml
+# Anchored: the unanchored form also swallows src/events/lavalink/.
+/lavalink/

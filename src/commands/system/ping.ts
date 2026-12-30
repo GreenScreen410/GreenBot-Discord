@@ -1,29 +1,25 @@
 import { performance } from 'node:perf_hooks';
-import { type ChatInputCommandInteraction, ContainerBuilder, MessageFlags, SlashCommandBuilder } from 'discord.js';
+import { ui } from '@/core/index.js';
+import { defineCommand } from '@/shared/bot.js';
 
-export default {
-  data: new SlashCommandBuilder()
-    .setName('ping')
-    .setNameLocalizations({
-      ko: '핑'
-    })
-    .setDescription('Check the message response speed.')
-    .setDescriptionLocalizations({
-      ko: '메시지 반응 속도를 확인합니다.'
-    }),
+export default defineCommand({
+  name: { en: 'ping', ko: '핑' },
+  description: { en: 'Check the message response speed.', ko: '메시지 반응 속도를 확인합니다.' },
 
-  async execute(interaction: ChatInputCommandInteraction) {
+  async execute(ctx) {
     const start = performance.now();
-    await interaction.deferReply();
+    await ctx.deferReply();
     const rtt = Math.round(performance.now() - start);
+    const wsPing = ctx.app.gateway.ping;
 
-    const container = new ContainerBuilder()
-      .addTextDisplayComponents((text) => text.setContent(`## ${interaction.i18n('command.ping.title')}`))
-      .addSeparatorComponents((separator) => separator.setDivider(true))
-      .addTextDisplayComponents((text) =>
-        text.setContent(`🌐 WebSocket: **${interaction.client.ws.ping === -1 ? 'N/A' : `${interaction.client.ws.ping}ms`}**\n⚡ API: **${rtt}ms**`)
-      );
-
-    await interaction.editReply({ components: [container], flags: MessageFlags.IsComponentsV2 });
+    await ctx.editReply(
+      ui.v2([
+        ui.container([
+          ui.text(`## ${ctx.t('command.ping.title')}`),
+          ui.sep(true),
+          ui.text(`🌐 WebSocket: **${wsPing === -1 ? 'N/A' : `${wsPing}ms`}**\n⚡ API: **${rtt}ms**`)
+        ])
+      ])
+    );
   }
-};
+});

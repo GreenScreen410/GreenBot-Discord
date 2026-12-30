@@ -1,17 +1,73 @@
 {
+	"appeal": {
+		"alreadySubmitted": "You have already submitted an appeal. Please wait for it to be reviewed.",
+		"approve": "Approve",
+		"button": "Appeal this ban",
+		"buttonPending": "Appeal under review",
+		"buttonRejected": "Appeal rejected",
+		"deliveryFailed": "The appeal could not be delivered. Please try again in a moment.",
+		"dmDeliveryFailed": "The result could not be delivered by DM.",
+		"dmNotice": "The outcome is sent by DM. You will not receive it if your DMs are closed.",
+		"modalTitle": "Ban appeal",
+		"notBanned": "You are not banned.",
+		"notOwner": "Only the bot owner can handle this.",
+		"reasonDescription": "Tell us why you believe this ban is unjustified.",
+		"reasonLabel": "Reason for appeal",
+		"reasonPlaceholder": "Between 10 and 1,000 characters. Please be specific.",
+		"reject": "Reject",
+		"requestReason": "Reason",
+		"requestTitle": "Ban appeal request",
+		"requestUser": "User",
+		"resolvedApproved": "Approved. The ban has been lifted.",
+		"resolvedRejected": "Rejected. The ban stays in place.",
+		"result": "Outcome",
+		"resultApproved": "Your ban appeal was approved. You can use GreenBot again.",
+		"resultRejected": "Your ban appeal was rejected. The ban stays in place.",
+		"submitted": "Your appeal has been submitted. We will send the outcome by DM after review."
+	},
 	"command": {
 		"boj": {
 			"acceptedUsers": "Accepted users",
 			"averageTries": "Average tries",
-			"difficulty": "Difficulty",
 			"noTags": "No tags",
 			"revealButton": "Show difficulty/tags",
-			"tags": "Tags"
+			"user": {
+				"class": "Class",
+				"currentStreak": "Current streak",
+				"master": "Master",
+				"maxStreak": "Longest streak",
+				"rank": "Rank",
+				"rating": "AC rating",
+				"reputation": "Reputation",
+				"solvedCount": "Solved problems",
+				"unratedSolved": "Unrated solves"
+			}
 		},
 		"cat": {
 			"description": "Photo ID",
 			"height": "Height",
 			"width": "Width"
+		},
+		"colortest": {
+			"accuracy": "Accuracy",
+			"errorExpired": "This round has expired or already ended. Please start a new game.",
+			"errorInvalidColor": "Please choose a valid color.",
+			"errorWrongUser": "Only the player who started this game can use this.",
+			"guessButton": "Pick color",
+			"leaderboardButton": "Leaderboard",
+			"leaderboardEmpty": "No scores yet.",
+			"leaderboardTitle": "🏆 Color Test Global Leaderboard",
+			"modalDescription": "Choose the color you remember.",
+			"modalLabel": "Color",
+			"modalTitle": "Color Test",
+			"personalBest": "Personal best",
+			"pickColor": "Pick the color you remember.",
+			"replay": "Play again",
+			"resultTitle": "🎨 Color Test Result",
+			"targetColor": "Target color",
+			"watchDescription": "Remember this color for 3 seconds.",
+			"watchTitle": "🎨 Color Test",
+			"yourColor": "Your color"
 		},
 		"dog": {
 			"description": "Photo ID",
@@ -23,7 +79,6 @@
 			"description": "The answer was **{{country}}**.\nCurrent score: **{{score}}**",
 			"timeout": "Time's up!",
 			"timeout_description": "The answer was **{{country}}**.",
-			"title": "Which country does the flag below belong to?",
 			"wrong": "{{user}} was wrong!"
 		},
 		"hangang": {
@@ -44,10 +99,6 @@
 			"description": "Old language: {{oldLanguage}}\nNew language: {{newLanguage}}",
 			"title": "🌐 Language has been changed."
 		},
-		"leaderboard": {
-			"description": "This leaderboard is reflected in all servers!",
-			"title": "🏆 {{activity}} Leaderboard"
-		},
 		"loop": {
 			"off": "🔁 Repeat mode is turned off!",
 			"queue": "🔁 The entire queue is played repeatedly!",
@@ -55,7 +106,8 @@
 		},
 		"nowplaying": {
 			"author": "Artist",
-			"progress": "Progress: {{percent}}%",
+			"live": "🔴 Live stream",
+			"progress": "Progress",
 			"source": "Music source",
 			"title": "🎵 Now playing"
 		},
@@ -71,14 +123,12 @@
 			"win": "✅ Success!"
 		},
 		"ping": {
-			"description": "Response time",
 			"title": "🏓 Pong!"
 		},
 		"play": {
 			"author": "Artist",
 			"duration": "Duration",
-			"source": "Music source",
-			"source_name": "command.play.source_name",
+			"source_name": "Source",
 			"title": "🎵 Added to the playlist.",
 			"track_count": "Count"
 		},
@@ -114,8 +164,7 @@
 			"empty": "The queue is empty",
 			"footer": "Showing {{shown}} • Total {{total}}",
 			"queueTitle": "📋 Queue ({{count}})",
-			"source": "📀 Source",
-			"title": "🎵 Queue - {{size}} songs"
+			"source": "📀 Source"
 		},
 		"remove": {
 			"title": "🗑️ Removed from the queue"
@@ -176,61 +225,6 @@
 			"description": "Music playback has been stopped successfully.",
 			"title": "🚫 Stop!"
 		},
-		"suggest": {
-			"label": "Suggestion",
-			"placeholder": "Please enter your suggestion. Any questions are welcome!",
-			"receive_description": "Thank you for your suggestion! We will review it as soon as possible.",
-			"receive_title": "Suggestion has been successfully sent.",
-			"title": "What do you want to suggest?"
-		},
-		"typhoon": {
-			"alt": "Satellite image of {{name}}",
-			"chance": "Chance of development",
-			"code": {
-				"B": "Tropical Disturbance",
-				"D": "Tropical Depression",
-				"H": "Category {{category}}",
-				"S": "Tropical Storm",
-				"X": "Post-Tropical Cyclone"
-			},
-			"direction": {
-				"E": "E",
-				"ENE": "ENE",
-				"ESE": "ESE",
-				"N": "N",
-				"NE": "NE",
-				"NNE": "NNE",
-				"NNW": "NNW",
-				"NW": "NW",
-				"S": "S",
-				"SE": "SE",
-				"SSE": "SSE",
-				"SSW": "SSW",
-				"SW": "SW",
-				"W": "W",
-				"WNW": "WNW",
-				"WSW": "WSW"
-			},
-			"east": "E",
-			"empty": "There are no active tropical cyclones right now.",
-			"near": "{{distance}} km {{direction}} of {{city}}, {{country}}",
-			"noImage": "No satellite imagery",
-			"north": "N",
-			"observed": "Observed",
-			"peak": "Forecast peak",
-			"position": "Position",
-			"pressure": "Pressure",
-			"select": "Select another cyclone ({{count}} active worldwide)",
-			"south": "S",
-			"title": "🌀 Active Tropical Cyclones",
-			"west": "W",
-			"wind": "Max wind"
-		},
-		"uptime": {
-			"startedAt": "Started at",
-			"title": "Bot Uptime",
-			"uptime": "Uptime"
-		},
 		"urban": {
 			"author": "Author",
 			"example": "## Example",
@@ -267,20 +261,23 @@
 		}
 	},
 	"error": {
+		"allowanceLimitExceeded": "Receiving the allowance would exceed your balance limit.",
 		"allowanceOnceADay": "You can only receive allowance once a day.",
 		"canNotAfford": "You don't have enough balance.",
 		"canNotUseInDm": "This command cannot be used in DMs.",
 		"code": "Error code",
 		"invalidArgument": "Invalid argument.",
-		"invalidInteraction": "Invalid interaction.",
-		"musicIsTooLong": "The music is too long.",
+		"moneyLimitExceeded": "The bet amount is too large, or settling it would exceed the balance or cumulative money limit.",
 		"musicQueueIsEmpty": "The music queue is empty.",
-		"musicServerRestarted": "The music server has been restarted.",
 		"noPermission": "You do not have permission.",
 		"pleaseJoinSameVoiceChannel": "Please join the same voice channel.",
 		"pleaseJoinVoiceChannel": "Please join a voice channel first.",
 		"title": "❌ Error!",
+		"tooFast": "You are using commands too quickly. Please try again in a moment.",
+		"trackFailed": "An error occurred while playing this track.\n**{{title}}**",
+		"trackStuck": "The track got stuck and was skipped.\n**{{title}}**",
+		"unavailableInteraction": "This interaction has expired or belongs to another user. Please run the command again.",
 		"unknownError": "An unknown error has occurred.",
-		"youHaveBeenBanned": "You have been banned by the administrator.\nReason: {{reason}}"
+		"youHaveBeenBanned": "You have been banned by the administrator."
 	}
 }
